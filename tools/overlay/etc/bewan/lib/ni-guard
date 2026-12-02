@@ -17,10 +17,12 @@
 # - upstream DNS servers for dnsmasq 2.93: resolv.conf without the GVT "@source" suffix
 # - mDNS (<hostname>.local): the Broadcom igmp-snooping rule at the top of ebtables INPUT drops the
 #   multicast queries to the router (224.0.0.251 / ff02::fb): accepted before it
+# - BCM53125 switch MAC table (ARL): flushed when a new Wi-Fi station associates (g_arl)
 # Needs: MODE, LAN, log(), param() from tetherd.
 
 MARK_ISO=0x40000000
 G_SIG=''
+G_STAS=''
 
 # jump $3 at the top of $2 in $1 (iptables/ip6tables), the firmware's own rules after it
 g_top() {
@@ -196,6 +198,26 @@ g_resolv() {
 	echo "$new" > /var/bewan/resolv.dnsmasq.tmp && mv /var/bewan/resolv.dnsmasq.tmp /var/bewan/resolv.dnsmasq
 }
 
+# A station that roams here from another access point on the LAN (the main router's Wi-Fi) stays
+# learned on that uplink switch port in the BCM53125 ARL: frames the CPU sends through the switch
+# don't relearn it, so every unicast frame to it arrives on the port the ARL names and is dropped
+# (only broadcasts, such as the DHCP answer, get through). Flushing the ARL when a new station
+# associates makes the switch flood, then learn it behind the CPU port. Dynamic entries relearn
+# within milliseconds. The first round after boot flushes once.
+g_arl() {
+	local now m new=''
+	now=$(for i in $(ls /sys/class/net 2>/dev/null | grep '^wl'); do
+		wl -i $i assoclist 2>/dev/null | sed -n 's/^assoclist //p'
+	done | tr 'A-F' 'a-f' | sort)
+	for m in $now; do
+		case " $G_STAS " in *" $m "*) ;; *) new="$new $m" ;; esac
+	done
+	G_STAS=$(echo $now)
+	[ -n "$new" ] || return 0
+	LD_LIBRARY_PATH=/lib/public:/lib/private:/lib/gpl:/lib ethswctl -c arlflush >/dev/null 2>&1
+	log "switch MAC table flushed for new Wi-Fi station(s):$new"
+}
+
 # $1: subnet on the WAN side (router mode) or empty
 guard_round() {
 	local sig
@@ -212,6 +234,7 @@ guard_round() {
 	g_top ip6tables INPUT NI_INPUT
 	g_top ip6tables FORWARD NI_FORWARD
 	g_apiso
+	g_arl
 	g_dot
 	g_resolv
 	g_mdns

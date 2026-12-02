@@ -52,7 +52,8 @@ atuais dos serviços de rede e um conjunto de páginas e serviços novos.
 ### Modos de operação (Configuração → Modo de Operação)
 - **Access point** (padrão): o aparelho entra na rede do seu roteador principal como uma ponte;
   endereço de gerência por DHCP (ou fixo), endereço de resgate `169.254.25.1`. O Wi-Fi e as 4 portas LAN
-  fazem parte da rede principal.
+  fazem parte da rede principal. Um aparelho que passa do Wi-Fi do roteador principal para este continua
+  funcionando (a tabela de MACs do switch é limpa quando um novo aparelho se conecta ao Wi-Fi).
 - **Roteador**: Internet na porta WAN por **PPPoE** (nome do serviço, VLAN, clonagem de MAC), **DHCP**
   ou **IP fixo**; LAN `192.168.25.1/24` com servidor DHCP; firewall, redirecionamento de portas, UPnP
   (desligado por padrão). Opção de **isolar da rede do lado WAN** (os computadores da LAN acessam a
@@ -101,7 +102,8 @@ atuais dos serviços de rede e um conjunto de páginas e serviços novos.
 
 ### Status e manutenção
 - Página de **Status**: Internet (ou, no modo access point, o endereço do AP e a Internet pelo roteador
-  principal), portas LAN com aparelhos e velocidade, Wi-Fi, ancoragem USB, dispositivos USB, DNS
+  principal), portas LAN com aparelhos e velocidade (no modo access point os endereços vêm de uma
+  varredura ARP da rede a cada 2 minutos; até lá o aparelho aparece pelo MAC), Wi-Fi, ancoragem USB, dispositivos USB, DNS
   dinâmico, NTP. O cabeçalho mostra "Pace v5471 Access Point" ou "Pace v5471 Router" conforme o modo.
 - **Aviso de erros registrados**: problemas reais encontrados nos logs (erros de script, travamentos,
   reinícios pelo watchdog) ficam guardados na flash e aparecem na página de Status como "Há X erros

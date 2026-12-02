@@ -275,3 +275,37 @@ console.log('firmware ok:', dir);
   c.el('list').onclick(e); assert(/a=delete&id=1794322230$/.test(xs[4].u));
   console.log('backup ok:', dir);
 }
+// --- services_status, AP mode: a wired client the AP never talked to (switch MAC only), its address
+// from scripts/lanscan; before the scan, its MAC; details box lists every device of each port
+{
+  const html = require('fs').readFileSync(dir + '/services_status.htm', 'utf8');
+  const src = html.match(/<script type="text\/javascript">\n(\(function\(\) \{\n    function el[\s\S]*?)<\/script>/)[1];
+  function status(lanips) {
+    const data = {
+      'cli=Switch_2_Port': JSON.stringify({ List: '1,3', 1: { PortId: '1', Status: { LinkState: 'Up', LinkMode: '1000baseT-HD',
+        ARPTable: '02:00:5E:00:00:FE,AA:BB:CC:00:00:01' } }, 3: { PortId: '3', Status: { LinkState: 'Up', LinkMode: '100baseT-FD',
+        ARPTable: '00:11:22:33:44:55' } } }),
+      'cli=LANDevice_1_Hosts': JSON.stringify({ Count: '1', 1: { MACAddress: '02:00:5e:00:00:fe', IPAddress: '192.168.1.254', Hostname: '' } }),
+    };
+    const s = src.replace(/<!--#echo jsonvar="([^"]*)"-->/g, (m, k) => data[k] || '');
+    const els = {}, el = id => els[id] || (els[id] = { style: {}, innerHTML: '', className: '' });
+    el('ni-tether-raw').innerHTML = 'mode=AP\napip=192.168.1.20\napgw=192.168.1.254\ninternet=up\n';
+    el('ni-lan-raw').innerHTML = lanips;
+    let run;
+    const ctx = { document: { getElementById: el }, window: { addEventListener: (e, f) => { run = f; } }, ConfigAccess: () => ({}) };
+    vm.createContext(ctx); vm.runInContext(s, ctx); run();
+    return el;
+  }
+  const en = /en_US/.test(dir), unk = en ? 'not found yet' : 'ainda n&atilde;o encontrado';
+  const upl = en ? 'uplink to the main network' : 'liga&ccedil;&atilde;o com a rede principal';
+  let s = status('The filename requested in a include file directive does not seem to exist.');
+  assert(/^00:11:22:33:44:55<br\/>/.test(s('LAN3Hostname').innerHTML), s('LAN3Hostname').innerHTML);
+  assert(/192\.168\.1\.254 <em>\(gateway\)/.test(s('LAN1Hostname').innerHTML.split('<br/>')[1]), s('LAN1Hostname').innerHTML);
+  assert(s('lanStation').innerHTML.indexOf('LAN 3:\nMAC: 00:11:22:33:44:55\nIP: ' + unk) >= 0, s('lanStation').innerHTML);
+  s = status('host=00:11:22:33:44:55|192.168.1.50\nhost=aa:bb:cc:00:00:01|192.168.1.7\n');
+  assert(/^192\.168\.1\.50<br\/><em>100 Mbps/.test(s('LAN3Hostname').innerHTML), s('LAN3Hostname').innerHTML);
+  assert(s('lanStation').innerHTML.indexOf('LAN 1 (' + upl + '):') >= 0);
+  assert(/:\nMAC: 02:00:5e:00:00:fe\nIP: 192\.168\.1\.254 \(gateway\)\n\nMAC: aa:bb:cc:00:00:01\nIP: 192\.168\.1\.7/.test(s('lanStation').innerHTML), s('lanStation').innerHTML);
+  assert(/LAN 3:\nMAC: 00:11:22:33:44:55\nIP: 192\.168\.1\.50/.test(s('lanStation').innerHTML));
+  console.log('status ok:', dir);
+}

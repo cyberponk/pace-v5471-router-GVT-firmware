@@ -1,0 +1,41 @@
+#!/bin/ash
+# /etc/bewan/scripts/lanscan [interface]: addresses of the devices on the local network, for the
+# Status page (tetherd starts it in AP mode every 2 minutes, in the background).
+# An access point has no DHCP server and never talks to the wired clients of the main network, so
+# neither the host table nor the ARP table knows their addresses: the switch only reports their MACs.
+# One ARP request per address of the management subnet (the /24 around our address when the subnet
+# is larger), 32 at a time; every reply gives a MAC and its IP.
+# Writes /var/status/lanips: "host=<mac>|<ip>" lines (MAC lowercase, colon separated).
+IF=${1:-lan1}
+OUT=/var/status/lanips
+T=/var/tmp/lanscan
+set -- $(ip -4 -o addr show dev $IF 2>/dev/null | grep -v ' 169\.254\.' | grep -o 'inet [0-9.]*/[0-9]*' | head -1)
+addr=${2:-}
+[ -n "$addr" ] || exit 0
+ip=${addr%/*}
+len=${addr#*/}
+base=${ip%.*}
+first=1; last=254
+if [ "$len" -gt 24 ] && [ "$len" -lt 31 ]; then
+	n=$((1 << (32 - len)))
+	o=${ip##*.}
+	first=$((o / n * n + 1)); last=$((o / n * n + n - 2))
+fi
+# one scan at a time (start-stop-daemon can't tell for a script: it compares the busybox binary)
+mkdir $T.lock 2>/dev/null || exit 0
+trap 'rm -rf $T $T.lock' EXIT
+rm -rf $T; mkdir -p $T $(dirname $OUT)
+h=$first
+while [ $h -le $last ]; do
+	b=0
+	while [ $b -lt 32 ] && [ $h -le $last ]; do
+		[ "$base.$h" != "$ip" ] && arping -c 1 -w 1 -I $IF $base.$h > $T/$h 2>/dev/null &
+		h=$((h + 1)); b=$((b + 1))
+	done
+	wait
+done
+cat $T/* 2>/dev/null | sed -n 's/^Unicast reply from \([0-9.]*\) \[\([0-9A-Fa-f:]*\)\].*/\2 \1/p' |
+	awk '{ n = split(tolower($1), m, ":"); if (n != 6) next; s = "";
+		for (i = 1; i <= 6; i++) s = s (i > 1 ? ":" : "") (length(m[i]) < 2 ? "0" : "") m[i];
+		if (!(s in seen)) { seen[s] = 1; print "host=" s "|" $2 } }' > $OUT.tmp && mv $OUT.tmp $OUT
+exit 0

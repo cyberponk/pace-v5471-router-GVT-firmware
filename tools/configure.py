@@ -1421,6 +1421,7 @@ STATUS_TXT = {
               'via': 'Internet via', 'wan': 'WAN port', 'viaphone': 'USB tethering', 'nonet': 'none',
               'phoneinet': 'Phone Internet', 'clients': 'Clients', 'channel': 'Channel', 'width': 'Bandwidth',
               'power': 'Power', 'half': 'half duplex', 'uplink': 'uplink to the main network', 'gwtag': 'gateway', 'apnote': 'used in router mode only',
+              'hostname': 'Hostname', 'ipunknown': 'not found yet', 'nolan': 'No device connected',
               'ddns': 'Dynamic DNS', 'pubip': 'Public IP', 'updating': 'Updating...', 'failed': 'Failed',
               'apconn': 'Access point, address', 'noaddr': 'no address yet', 'gateway': 'gateway',
               'ntp': 'NTP Server', 'now': 'Router time', 'lastsync': 'Last synchronization', 'ok': 'OK',
@@ -1438,6 +1439,7 @@ STATUS_TXT = {
               'inetdown': 'Sem Internet', 'via': 'Internet via', 'wan': 'porta WAN', 'viaphone': 'Ancoragem USB',
               'nonet': 'nenhuma', 'phoneinet': 'Internet do celular', 'clients': 'Clientes', 'channel': 'Canal',
               'width': 'Largura de banda', 'power': 'Pot&ecirc;ncia', 'half': 'half duplex', 'uplink': 'liga&ccedil;&atilde;o com a rede principal', 'gwtag': 'gateway',
+              'hostname': 'Nome', 'ipunknown': 'ainda n&atilde;o encontrado', 'nolan': 'Nenhum dispositivo conectado',
               'apnote': 's&oacute; no modo roteador', 'ddns': 'DNS din&acirc;mico', 'pubip': 'IP p&uacute;blico',
               'updating': 'Atualizando...', 'failed': 'Falhou',
               'apconn': 'Access point, endere&ccedil;o', 'noaddr': 'ainda sem endere&ccedil;o', 'gateway': 'gateway',
@@ -1507,29 +1509,53 @@ STATUS_JS = r"""<script type="text/javascript">
             hm = hex(hosts[k].MACAddress);
             dev[hm] = { ip: hosts[k].IPAddress || (dev[hm] || {}).ip || "", name: hosts[k].Hostname || "" };
         }
+        // AP mode: addresses found by scripts/lanscan (ARP requests over the management subnet)
+        var lr = (el("ni-lan-raw") ? el("ni-lan-raw").innerHTML : "").split("\n");
+        for (i = 0; i < lr.length; i++) {
+            m = /^host=([0-9a-f:]+)\|([0-9.]+)$/.exec(trim(lr[i])); if (!m) continue;
+            hm = hex(m[1]);
+            if (!dev[hm]) dev[hm] = { ip: "", name: "" };
+            if (!dev[hm].ip) dev[hm].ip = m[2];
+        }
+        function mac(h) { return h.replace(/(..)(?!$)/g, "$1:"); }
+        var detail = [];
         var plist = (ports.List || "").split(",");
         for (i = 0; i < plist.length; i++) {
             var p = ports[plist[i]], span;
             if (!p || !p.Status || p.Status.LinkState != "Up") continue;
             span = el("LAN" + p.PortId + "Hostname");
             if (!span) continue;
-            var macs = String(p.Status.ARPTable || "").split(/[,;\s]+/), out = [], more = 0, d, up = false;
+            var macs = String(p.Status.ARPTable || "").split(/[,;\s]+/), out = [], more = 0, d, up = false, lst = [], ds = [];
             for (m = 0; m < macs.length; m++) {
-                d = dev[hex(macs[m])];
-                if (!hex(macs[m]) || !d || (!d.ip && !d.name)) continue;
+                hm = hex(macs[m]);
+                if (hm.length != 12) continue;
+                d = dev[hm] || { ip: "", name: "" };
+                d = { mac: mac(hm), ip: d.ip, name: d.name, gw: !!(t.apgw && d.ip == t.apgw) };
+                d.rank = d.gw ? 0 : d.name ? 1 : d.ip ? 2 : 3;
+                if (d.gw) up = true;
+                ds.push(d);
+            }
+            ds.sort(function(a, b) { return a.rank - b.rank; });
+            for (m = 0; m < ds.length; m++) {
+                d = ds[m];
+                lst.push((d.name ? "%(hostname)s: " + esc(d.name) + "\n" : "") + "MAC: " + d.mac + "\nIP: " +
+                    (d.ip ? esc(d.ip) + (d.gw ? " (%(gwtag)s)" : "") : "%(ipunknown)s") + "\n");
                 // the uplink port of an access point carries the whole main network: first 4
                 if (out.length >= 4) { more++; continue; }
-                // no name known (an access point has no DHCP server, the host table is empty): IP only
-                if (t.apgw && d.ip == t.apgw) up = true;
-                out.push((d.name ? esc(d.name) + "<br/>" : "") + esc(d.ip || "") + (t.apgw && d.ip == t.apgw ? " <em>(%(gwtag)s)</em>" : ""));
+                // no name known (an access point has no DHCP server, the host table is empty): IP,
+                // or the MAC until scripts/lanscan finds the address
+                out.push((d.name ? esc(d.name) + "<br/>" : "") + (d.ip ? esc(d.ip) : d.mac) + (d.gw ? " <em>(%(gwtag)s)</em>" : ""));
             }
             if (more) out.push("<em>+" + more + "</em>");
             // AP mode: the port the main router is behind lists devices of the whole main network
             if (up) out.unshift("<em>%(uplink)s:</em>");
+            if (lst.length) detail.push("LAN " + p.PortId + (up ? " (%(uplink)s)" : "") + ":\n" + lst.join("\n"));
             var lm = /^(\d+)base[^-]*-(FD|HD)/.exec(p.Status.LinkMode || "");
             var speed = lm ? (+lm[1] >= 1000 ? (+lm[1] / 1000) + " Gbps" : lm[1] + " Mbps") + (lm[2] == "HD" ? " %(half)s" : "") : "";
             span.innerHTML = (out.length ? out.join("<br/>") : "---") + (speed ? "<br/><em>" + speed + "</em>" : "");
         }
+        // details box: every device of each connected port (the stock one lists the host table only)
+        if (el("lanStation")) el("lanStation").innerHTML = detail.length ? detail.join("\n") : "%(nolan)s";
 
         // Wi-Fi: clients, actual channel and width, transmit power
         if (wlc.Enable == "1" && el("ni-wifi-info")) {
@@ -1647,6 +1673,9 @@ def status(lang):
                    flags=re.S)
         txt = sub1(r'&gt; <a\s+id="internet-link"\s+class="pointer">[^<]*</a>',
                    lambda m: '&gt; <a id="ni-inet-link" href="config_internet.htm">%s</a>' % s['settings'], txt, 'status internet link')
+        # wired clients' addresses (scripts/lanscan), next to the LAN details box
+        txt = sub1(r'(<textarea [^>]*id="lanStation")', lambda m: '<pre id="ni-lan-raw" style="display:none">'
+                   '<!--#include file="lanips.inc" --></pre>' + m.group(1), txt, 'status lan details')
         # Wi-Fi row: clients, channel, width, power
         txt = sub1(r'(<div id="wirelessDetails"[^>]*>.*?</div>)', lambda m: m.group(1) +
                    '<div id="ni-wifi-info" class="status-detail" style="display:none"></div>'
@@ -1753,7 +1782,7 @@ if __name__ == '__main__':
             edit(os.path.join(adm, page), lambda t, page=page, lang=lang: descriptions.describe(page, lang, t))
         # runtime status written by tetherd, included by the Status and USB pages: the ssi CGI
         # only includes files from the page's own directory (absolute and ../ paths are refused)
-        for name in ('tether', 'usb', 'wifi', 'hw', 'ddns', 'sshkey', 'clock', 'ntp', 'ntpsync', 'fwupdate'):
+        for name in ('tether', 'usb', 'wifi', 'hw', 'ddns', 'sshkey', 'clock', 'ntp', 'ntpsync', 'fwupdate', 'lanips'):
             inc = os.path.join(adm, name + '.inc')
             if os.path.lexists(inc):
                 os.remove(inc)

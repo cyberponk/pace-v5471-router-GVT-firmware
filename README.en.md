@@ -51,7 +51,8 @@ of the network daemons, and a set of new pages and services.
 ### Operating modes (Settings → Operating Mode)
 - **Access point** (default): the device joins your main router's network as a bridge; management
   address by DHCP (or fixed), rescue address `169.254.25.1`. The Wi-Fi and the 4 LAN ports are part of
-  the main network.
+  the main network. A device that moves from the main router's Wi-Fi to this one keeps working (the
+  switch's MAC table is cleared when a new Wi-Fi device connects).
 - **Router**: Internet on the WAN port by **PPPoE** (service name, VLAN tag, MAC clone), **DHCP** or
   **fixed IP**; LAN `192.168.25.1/24` with DHCP server; firewall, port forwarding, UPnP (off by default).
   Optional **isolation from the WAN-side network** (LAN clients reach the Internet but not the devices
@@ -97,7 +98,8 @@ of the network daemons, and a set of new pages and services.
 
 ### Status and maintenance
 - **Status** page: Internet (or, in AP mode, the AP's address and Internet through the main router),
-  LAN ports with devices and link speed, Wi-Fi, USB tethering, USB devices, Dynamic DNS, NTP. The header
+  LAN ports with devices and link speed (in AP mode the addresses come from an ARP scan of the
+  network every 2 minutes; until then a device shows its MAC), Wi-Fi, USB tethering, USB devices, Dynamic DNS, NTP. The header
   reads "Pace v5471 Access Point" or "Pace v5471 Router" by mode.
 - **Logged errors notice**: real problems found in the logs (script errors, crashes, watchdog
   reboots) are kept in flash and shown on the Status page as "There are X logged errors that need

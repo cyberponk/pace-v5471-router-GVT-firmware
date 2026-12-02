@@ -13,7 +13,8 @@
 #   the WAN answers again it is removed and update-dns restores the WAN DNS servers.
 # - Router mode, Device_WANIsolate: LAN clients can't reach the network on the WAN side.
 # - AP mode: Internet check through the main router (management address, gateway, DNS)
-# - writes /var/status/{tether,usb,wifi,hw,clock}, included by the web pages
+# - writes /var/status/{tether,usb,wifi,hw,clock}, included by the web pages; AP mode: scripts/lanscan
+#   every 2 minutes (/var/status/lanips, wired clients' addresses)
 # - lib/ni-guard every round: acsd and phone input filter, Wi-Fi client isolation, dotproxy
 # busybox ash on purpose: a fatal error in /bin/sh (patched dash) stops the watchdog.
 
@@ -190,7 +191,7 @@ done
 } > /var/status/hw
 log "started, mode $MODE"
 
-active=none; fails=0; oks=0; pfails=$FAIL_DOWN; iso=''; wansub=''
+active=none; fails=0; oks=0; pfails=$FAIL_DOWN; iso=''; wansub=''; scan=0
 while true; do
 	en=1; [ "$MODE" = Router ] && [ "$(param TetherFailover)" = 0 ] && en=0
 	plugged=0; [ -d /sys/class/net/$IF ] && plugged=1
@@ -225,6 +226,11 @@ while true; do
 		apdns=$(sed -n 's/^nameserver \([^@ ]*\).*/\1/p' $RESOLV 2>/dev/null | tr '\n' ' ')
 		internet=down
 		[ -n "$apip" ] && [ -n "$apgw" ] && probe_from $apip && internet=up
+		# addresses of the wired clients for the Status page (scripts/lanscan), every 24 rounds
+		if [ $((scan % 24)) = 0 ] && [ -n "$apip" ]; then
+			start-stop-daemon -S -q -b -x /etc/bewan/scripts/lanscan -- $LAN
+		fi
+		scan=$((scan + 1))
 	fi
 	if [ "$MODE" = Router ]; then
 
